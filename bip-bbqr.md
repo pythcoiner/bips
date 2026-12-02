@@ -39,7 +39,7 @@ messages over QR codes only work together if they split them the same way.
 
 ## Backward Compatibility
 
-This BIP changes neither BBQr nor BIP-377.
+This BIP defines a new format and changes no existing one.
 
 ## Reference Implementations
 
