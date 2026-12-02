@@ -41,11 +41,6 @@ messages over QR codes only work together if they split them the same way.
 
 This BIP defines a new format and changes no existing one.
 
-## Reference Implementations
-
-- [Liana](https://github.com/wizardsardine/liana), coordinator.
-- [Kern](https://github.com/odudex/Kern), signer.
-
 ## Test Vectors
 
 [`bip-bbqr/test_vectors/vectors.json`](./bip-bbqr/test_vectors/vectors.json) holds
