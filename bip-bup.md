@@ -121,17 +121,29 @@ The unhardened multipath-index space is partitioned into **zones** of width `512
 (`= 2^9`). Each zone is reserved for exactly one `(role, locktime-kind)` pair. The
 base index of each zone is a fixed multiple of `512`:
 
-| Locktime            | Role                   | Zone range     |
-| ------------------- | ---------------------- | -------------- |
-| `None`              | `Single` / `Multi`     | `[512, 1024)`  |
-| `Relative`          | `Single` / `Multi`     | `[1024, 1536)` |
-| `Relative`          | `MultiMandatory`       | `[1536, 2048)` |
-| `AbsoluteRenewable` | `Single` / `Multi`     | `[2048, 2560)` |
-| `Absolute`          | `Single` / `Multi`     | `[2560, 3072)` |
-| `None`              | `Custom` (role-opaque) | `[3072, 3584)` |
-| `AbsoluteRenewable` | `MultiMandatory`       | `[3584, 4096)` |
-| `Absolute`          | `MultiMandatory`       | `[4096, 4608)` |
-| `Relative`          | `MultiMandatoryNested` | `[4608, 5120)` |
+| Locktime            | Role                   | Zone range       |
+| ------------------- | ---------------------- | ---------------- |
+| `None`              | `Single` / `Multi`     | `[512, 1024)`    |
+| `Relative`          | `Single` / `Multi`     | `[1024, 1536)`   |
+| `Relative`          | `MultiMandatory`       | `[1536, 2048)`   |
+| `AbsoluteRenewable` | `Single` / `Multi`     | `[2048, 2560)`   |
+| `Absolute`          | `Single` / `Multi`     | `[2560, 3072)`   |
+| `None`              | `Custom` (role-opaque) | `[3072, 3584)`   |
+| `AbsoluteRenewable` | `MultiMandatory`       | `[3584, 4096)`   |
+| `Absolute`          | `MultiMandatory`       | `[4096, 4608)`   |
+| `Relative`          | `MultiMandatoryNested` | `[4608, 5120)`   |
+| `None`              | `MultisigBackup`       | `[5120, 5632)`   |
+| `Relative`          | `MultisigBackup`       | `[5632, 6144)`   |
+| `AbsoluteRenewable` | `MultisigBackup`       | `[6144, 6656)`   |
+| `Absolute`          | `MultisigBackup`       | `[6656, 7168)`   |
+| `None`              | `PqBackup`             | `[7168, 7680)`   |
+| `Relative`          | `PqBackup`             | `[7680, 8192)`   |
+| `AbsoluteRenewable` | `PqBackup`             | `[8192, 8704)`   |
+| `Absolute`          | `PqBackup`             | `[8704, 9216)`   |
+| `None`              | `PqMultisigBackup`     | `[9216, 9728)`   |
+| `Relative`          | `PqMultisigBackup`     | `[9728, 10240)`  |
+| `AbsoluteRenewable` | `PqMultisigBackup`     | `[10240, 10752)` |
+| `Absolute`          | `PqMultisigBackup`     | `[10752, 11264)` |
 
 `Single` and `Multi` share a zone per locktime kind because a reader can disambiguate
 them from the leaf's miniscript shape (one key vs many under a `thresh`).
@@ -142,12 +154,16 @@ MUST treat such leaves as raw miniscript and surface them as `Custom` to the
 application layer. The zone is reserved so consumer-defined paths cannot collide with
 typed paths.
 
+The backup roles `MultisigBackup`, `PqBackup` and `PqMultisigBackup` are those of the
+hashcover form (Section 11.2).
+
 Indices `< 512` are reserved for future use and MUST NOT be emitted by a compliant
 wallet.
 
 ### 3. Role catalog
 
-A **role** is the structural shape of the keys on a path. Five roles are defined.
+A **role** is the structural shape of the keys on a path. Five roles are defined
+here, and three backup roles in Section 11.2.
 
 #### 3.1 `Single`
 
@@ -366,7 +382,8 @@ as follows.
    reachable from `path_start` by `+2` steps.
 5. **Look up zone → `(role, locktime-kind)`.** The base index of any group in a path
    locates the zone (Section 2), which fixes the role and locktime kind.
-6. **Lift the path into a typed `(Role, Locktime, key sets)` triple.**
+6. **Lift the path into a typed `(Role, Locktime, key sets)` triple.** A path in a
+   backup zone is not lifted here: step 9 pairs it with the path it backs.
    - 1 leaf → `Single` (one key) or `Multi` (≥ 2 keys under a `thresh`).
    - ≥ 2 leaves in a `MultiMandatory` zone → recover by frequency: keys appearing on
      every leaf are mandatory; keys appearing at the same lower frequency are
@@ -404,6 +421,8 @@ as follows.
 8. **Mixed-kind detection.** If recovered paths carry inconsistent locktime kinds
    (some relative, some absolute, after dropping `None`), the descriptor is
    non-conformant; the reader SHOULD surface this as an error.
+9. **Pair backup paths.** In the hashcover form, pair every path of a backup zone with
+   the path it backs (Section 11.2).
 
 The result is a typed policy: an ordered list of `(Role, Locktime, [key sets])`
 tuples, with the internal-key role recovered separately.
@@ -413,7 +432,8 @@ A policy MAY have no recovery path. A descriptor whose only path is one
 **primary-only** policy: a plain single key or shared wallet, such as `tr(K)`,
 `tr(musig(K_1, …, K_n)/<512;513>/*)` with no tap tree, or a NUMS internal key over
 the `C(n, t)` `pk(musig(S))` leaves of a `t`-of-`n` primary. Two or more paths without
-a locktime, with no recovery path, are non-conformant.
+a locktime, with no recovery path, are non-conformant. Backup paths (Section 11.2)
+count as neither primary nor recovery paths.
 
 ### 8. Emitter conformance
 
@@ -433,6 +453,8 @@ A compliant emitter MUST:
    compatibility. No two unspendable keys of a descriptor may share a public key with
    different chain codes.
 6. Use only block-height locktimes (no timestamp-side absolute values).
+7. In the hashcover form, emit a backup path only with the base path it backs
+   (Section 11.2).
 
 A compliant emitter SHOULD:
 
@@ -461,12 +483,14 @@ A compliant reader MUST:
 8. Refuse a derive-then-aggregate `musig()` (participants carrying derivation), as a
    leaf key or as the internal key.
 9. Check that a lifted MuSig2 group sits in the zone of its role (Section 7 step 6).
+10. In the hashcover form, pair backup paths with base paths by the leaves rebuilt
+    from their key sets and locktime, and refuse the descriptors Section 11.2 refuses.
 
 A compliant reader SHOULD:
 
 - Report `MixedTimelockKinds` when a descriptor mixes relative and absolute recovery
   paths.
-- Treat unrecognised zones (e.g. `[5120, …)`) as opaque, forward-compatible role
+- Treat unrecognised zones (e.g. `[11264, …)`) as opaque, forward-compatible role
   tags.
 - Report the key roles of Section 10.
 
@@ -516,7 +540,8 @@ with the SHRINCS keys, fragments and `musig()` leaves of the hashcover descripto
   layout of the policy, with the path `tr()` would take as internal key (a `Single` or
   an n-of-n `Multi`, without locktime) placed in the tree first, so its leaf is the
   shallowest (depth 1 when another path follows). A slot that layout fills with a
-  padding leaf is removed, its sibling taking the place of their parent.
+  padding leaf takes backup leaves (Section 11.2) or is removed, its sibling taking the
+  place of their parent.
 - No key of the descriptor is a NUMS key: there is no unspendable internal key and no
   padding leaf.
 
@@ -541,6 +566,78 @@ keys of a key set `S`, in the order of `S`.
 - The key role of Section 10 is read from its origin.
 - A reader MUST refuse a SHRINCS key whose origin is not the origin of a signer key of
   the same leaf.
+
+#### 11.2 Backup paths
+
+In the hashcover form, every path whose role is not `Custom`, a **base path**, may carry
+**backup paths**: any of those its role has, or none. Each backup path is a path of its
+own, in the zone of its backup role and of the base path's locktime kind (Section 2),
+allocated by the cursor of Section 5.
+
+| Backup role        | Spendable when                           |
+| ------------------ | ---------------------------------------- |
+| `MultisigBackup`   | a MuSig2 session cannot complete         |
+| `PqBackup`         | secp256k1 is broken                      |
+| `PqMultisigBackup` | both                                     |
+
+A base path whose leaves are `pk(musig(S))` (`Multi` with `t > 1`, `MultiMandatory`,
+`MultiMandatoryNested`) has up to three backup paths, one per backup role. Their leaves,
+for the base leaf over key set `S`, are:
+
+- `MultisigBackup`: `multi_a(|S|, S)`.
+- `PqBackup`: `and_v(v:multi_shrincs(|S|, Q_S), pk(musig(S)))`.
+- `PqMultisigBackup`: `and_v(v:multi_shrincs(|S|, Q_S), multi_a(|S|, S))`.
+
+A base path whose leaves are `pk(K)` (`Single`, `Multi` with `t = 1`) has at most one
+backup path, `PqBackup`, whose leaf for the base leaf over key `K` is
+`and_v(v:shrincs(Q_K), pk(K))`.
+
+`Custom` paths have no backup path.
+
+In every backup path:
+
+- Leaf `j` backs leaf `j` of the base path, in cursor order: the backup path has as many
+  leaves as its base path, in the same order.
+- A leaf carries the locktime of the leaf it backs, wrapped as in the base path, e.g.
+  `and_v(v:multi_shrincs(2, Q_A, Q_B), and_v(v:pk(musig(A, B)/<z;z+1>/*), older(n)))`.
+- The signer keys of a leaf take the leaf's multipath group: each key of a `multi_a()`
+  is `K/<z;z+1>/*`, and a `musig()` takes it after aggregation as in Section 3.
+- `multi_shrincs()` keys follow the order of `S`.
+
+Emitters SHOULD place the backup leaves, path by path in the order the emitter places
+paths, each path's leaves in cursor order, in the slots the layout of Section 11 fills
+with padding leaves in `tr()`:
+
+1. Each slot counts one leaf, shallowest first, slots of one depth in tree order, while
+   leaves remain.
+2. Let `D` be the smallest depth, at least that of the shallowest slot, at which the
+   slots hold every backup leaf, a slot at depth `d ≤ D` holding `2^(D − d)` and a
+   deeper slot one. In the order of step 1, each slot at depth `d ≤ D` counts up to
+   `2^(D − d) − 1` more leaves.
+3. In the order of step 1, each slot takes the next leaves, as many as it counts.
+4. A slot given `n` leaves holds them in order, from the left, as the leaves of a
+   complete subtree of `2^⌈log2 n⌉` leaves; a position left empty, and a slot given no
+   leaf, is removed, its sibling taking the place of their parent.
+
+No backup leaf is deeper than the greater of `D` and the depth of its slot, and no base
+leaf is deeper than in `tr()`, with one exception: when the layout leaves no padding
+slot, the last base path is placed as if another path followed it, which reserves one
+slot and may put that path one level deeper. The first path never moves.
+
+A reader pairs each backup path with the base path it backs by data, never by script
+shape:
+
+1. The key sets of a base path are those of its leaves, in cursor order: the
+   participants of a `musig()`, or the one key of `pk(K)`.
+2. From the key sets and the locktime of a base path, the reader rebuilds the leaves
+   of each of its backup paths, as above, with `Q_S` (or `Q_K`) the SHRINCS keys of
+   each key set.
+3. A backup path backs the base path whose rebuilt leaves of its role it matches, leaf
+   by leaf in cursor order, signer keys compared without their multipath group, and
+   whose locktime kind is that of its zone.
+
+The reader MUST refuse a descriptor in the hashcover form with a backup path that backs
+no base path, or two backup paths of one role for one base path.
 
 ## Rationale
 
@@ -636,6 +733,13 @@ account xpub is fetched once per key, whatever roles it takes.
 A spend reveals one leaf with its control block, 32 bytes per level of depth. The
 primary path is the one spent most, so its leaves get the shortest control blocks.
 
+### Why backup leaves in the padding slots?
+
+A backup path is spent only when its base path cannot be. Its leaves take the slots
+`tr()` would pad, so every base leaf keeps its `tr()` depth, and filling the shallowest
+slots first and the rest down to `D` keeps a backup spend logarithmic in the number of
+backup leaves.
+
 ### Why no NUMS key in the hashcover form?
 
 A NUMS internal key disables the key path of a Taproot output, and P2MR outputs have
@@ -647,6 +751,26 @@ The zone of a leaf is read from its secp256k1 keys, which every leaf holding a S
 key also holds. A signer issues SHRINCS keys one address at a time, so one key per
 signer key and address keeps the issued keys to that, whatever number of leaves hold
 it.
+
+### Why backup roles of their own?
+
+A backup leaf could be recognised by its script, but a reader would then guess roles
+from shapes, which this BIP avoids everywhere else. Zones of their own tell a backup
+path from a base path in O(1), and a script that merely looks like a backup does not
+become one.
+
+### Why pair backups by key sets and locktime?
+
+The zone gives the role of a backup path, not which path it backs. Key sets and
+locktime value are what define a base path; script shapes differ between a base leaf
+and its backups by design. Mirroring the base path's leaf order makes the pairing one
+comparison per leaf.
+
+### Why keep the secp256k1 check in SHRINCS leaves?
+
+A leaf that requires both signatures holds as long as either scheme does. A SHRINCS
+leaf without its secp256k1 check would make the output only as strong as SHRINCS
+while secp256k1 still holds.
 
 ## Use cases
 
