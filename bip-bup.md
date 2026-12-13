@@ -520,6 +520,28 @@ with the SHRINCS keys, fragments and `musig()` leaves of the hashcover descripto
 - No key of the descriptor is a NUMS key: there is no unspendable internal key and no
   padding leaf.
 
+#### 11.1 SHRINCS keys
+
+Let a signer key be `[fp/P]xpub`, with origin fingerprint `fp` and origin path `P`
+(`87'/coin'/account'/R` for the keys of Section 10). It has a SHRINCS key, the derived
+SHRINCS key expression of the hashcover descriptors BIP with the same origin:
+
+    [fp/P]<0;1>/*
+
+Its keys are those of the deterministic SHRINCS keys BIP: the key of receive index `i`
+is at `m/P/0/i`. `Q_K` is the SHRINCS key of a signer key `K`, and `Q_S` the SHRINCS
+keys of a key set `S`, in the order of `S`.
+
+- A signer key of a path that carries a `PqBackup` or `PqMultisigBackup` path
+  (Section 11.2) has a SHRINCS key. An emitter MUST refuse such a key without origin.
+- The multipath group of a SHRINCS key is `<0;1>`, receive and change, in every leaf.
+  The zones of Section 2, the reservation of indices below `512`, and the cursor and
+  collision rules of Section 5 do not apply to it.
+- One SHRINCS key per signer key and address serves every leaf that holds it.
+- The key role of Section 10 is read from its origin.
+- A reader MUST refuse a SHRINCS key whose origin is not the origin of a signer key of
+  the same leaf.
+
 ## Rationale
 
 ### Why embed in the multipath index?
@@ -618,6 +640,13 @@ primary path is the one spent most, so its leaves get the shortest control block
 
 A NUMS internal key disables the key path of a Taproot output, and P2MR outputs have
 no key path. Padding leaves only shape a tree, and the tree shape is not normative.
+
+### Why `<0;1>` on SHRINCS keys?
+
+The zone of a leaf is read from its secp256k1 keys, which every leaf holding a SHRINCS
+key also holds. A signer issues SHRINCS keys one address at a time, so one key per
+signer key and address keeps the issued keys to that, whatever number of leaves hold
+it.
 
 ## Use cases
 
