@@ -276,6 +276,9 @@ contiguous groups.
 **Collision rule.** No `(xpub, multipath-index)` pair MAY be claimed by two distinct
 paths. Emitters MUST reject any policy that would produce such a collision.
 
+**Zone bound.** Emitters MUST reject any policy whose cursor would pass the end of a
+zone.
+
 **MuSig2 form.** The cursor rule is unchanged. The multipath group of a `musig()`
 leaf is the one on the `musig()` expression. For the collision rule, a `musig()`
 expression counts as one key: its aggregate, the synthetic xpub of BIP-328.
