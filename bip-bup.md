@@ -18,9 +18,10 @@ into the multipath derivation index of a Taproot descriptor**. By partitioning t
 unhardened-index space into a small number of fixed-width _zones_, each associated
 with a `(role, locktime-kind)` pair, an emitting wallet tags every signer key with
 the role that key plays in the policy. Any reader presented with a compliant
-`tr(...)` descriptor - a co-signing wallet, a multisig or coinjoin coordinator, a
-payment-constructing service - can recover that role from the descriptor alone,
-without out-of-band manifests, proprietary PSBT fields, or wallet-private metadata.
+`tr(...)` or `mr(...)` descriptor - a co-signing wallet, a multisig or coinjoin
+coordinator, a payment-constructing service - can recover that role from the
+descriptor alone, without out-of-band manifests, proprietary PSBT fields, or
+wallet-private metadata.
 
 The spec defines:
 
@@ -35,6 +36,8 @@ The spec defines:
 4. A reader-side role-recovery procedure that consumes any compliant descriptor and
    yields the typed policy.
 5. Emitter and reader conformance requirements.
+6. A hashcover form: a Pay-to-Merkle-Root `mr(...)` descriptor without internal key
+   (Section 11).
 
 ## Copyright
 
@@ -109,6 +112,8 @@ in BIP-389.
   multipath group is then applied to the aggregate (Section 3).
 - **Key role.** The role of one key in the wallet setup (Internal, External,
   Cosigner, Safety Net), carried in the key's origin (Section 10).
+- **Hashcover form.** The emission of a policy as an `mr()` descriptor (mr()
+  descriptors BIP) with the extensions of the hashcover descriptors BIP (Section 11).
 
 ### 2. Zone layout
 
@@ -330,10 +335,12 @@ block form; older descriptors using only the chain-code form continue to parse.
 
 ### 7. Reader role-recovery procedure
 
-A reader presented with a `tr(...)` descriptor recovers the typed policy as follows.
+A reader presented with a `tr(...)` or `mr(...)` descriptor recovers the typed policy
+as follows.
 
-1. **Reject non-Tr.** A reader MUST refuse any non-`tr(...)` descriptor under this
-   BIP.
+1. **Reject other descriptors.** A reader MUST refuse any descriptor other than
+   `tr(...)` and `mr(...)` under this BIP. An `mr(...)` descriptor has no internal key:
+   the reader skips step 2, and MUST refuse a key equal to `BIP341_NUMS` in it.
 2. **Classify the internal key.** a. If the internal key is on a NUMS slot
    (Section 6), treat it as unspendable. b. Else if its public key equals
    `BIP341_NUMS` and its chain code matches the recomputed value, treat it as
@@ -449,7 +456,8 @@ A compliant reader MUST:
    single-step, or unhardened.
 5. Recover roles from leaf shape + zone (Section 7 steps 5–6).
 6. Surface `Custom` zone leaves opaquely without inferring further role structure.
-7. Accept both the script form and the MuSig2 form of Sections 3.2 to 3.4.
+7. Accept both the script form and the MuSig2 form of Sections 3.2 to 3.4, and the
+   hashcover form of Section 11.
 8. Refuse a derive-then-aggregate `musig()` (participants carrying derivation), as a
    leaf key or as the internal key.
 9. Check that a lifted MuSig2 group sits in the zone of its role (Section 7 step 6).
@@ -494,6 +502,23 @@ hardened (`87'`, then `0'` or `1'`, then any account) and whose last is unharden
 It reports no role for any other origin, and for a reserved role value.
 
 A key role is descriptive: it does not constrain which path a key sits on.
+
+### 11. Hashcover form
+
+The hashcover form emits the policy as `mr(TREE)`, the Pay-to-Merkle-Root output
+(BIP-360) descriptor of the
+[mr() descriptors BIP](https://github.com/jeanpablojp/bips/blob/mr-descriptors/bip-mr.mediawiki),
+with the SHRINCS keys, fragments and `musig()` leaves of the hashcover descriptors BIP:
+
+- Multisig shapes take the MuSig2 form of Sections 3.2 to 3.4.
+- There is no internal key. Every path, the primary path included, is in the tree.
+  Emitters SHOULD lay the paths out in the slots and at the depths of their `tr()`
+  layout of the policy, with the path `tr()` would take as internal key (a `Single` or
+  an n-of-n `Multi`, without locktime) placed in the tree first, so its leaf is the
+  shallowest (depth 1 when another path follows). A slot that layout fills with a
+  padding leaf is removed, its sibling taking the place of their parent.
+- No key of the descriptor is a NUMS key: there is no unspendable internal key and no
+  padding leaf.
 
 ## Rationale
 
@@ -584,6 +609,16 @@ The descriptor already carries every key's origin, so the role travels with it a
 needs no new syntax. Devices register the key as a plain BIP-32 origin, and the
 account xpub is fetched once per key, whatever roles it takes.
 
+### Why the primary path shallowest in the hashcover form?
+
+A spend reveals one leaf with its control block, 32 bytes per level of depth. The
+primary path is the one spent most, so its leaves get the shortest control blocks.
+
+### Why no NUMS key in the hashcover form?
+
+A NUMS internal key disables the key path of a Taproot output, and P2MR outputs have
+no key path. Padding leaves only shape a tree, and the tree shape is not normative.
+
 ## Use cases
 
 ### 9.1 A watch-only wallet rendering an imported descriptor
@@ -639,6 +674,10 @@ derivation of BIP-328 (MuSig2 derivation, synthetic xpub):
 - Legacy descriptors using only the chain-code form for NUMS detection remain
   readable under this BIP.
 
+The hashcover form (Section 11) uses the `mr()` descriptor of the mr() descriptors
+BIP with the extensions of the hashcover descriptors BIP. Only readers implementing
+both can derive its addresses.
+
 There are no consensus or P2P changes. There is no PSBT extension.
 
 Adoption is incremental: a wallet that emits compliant descriptors interoperates with
@@ -653,8 +692,10 @@ The `bwk-bup` Rust crate of the bwk workspace
 `bup/`, BSD 3-Clause) is one reference implementation of this BIP. It provides:
 
 - An emitter that takes a typed policy value and produces a compliant `tr(...)`
-  multipath descriptor.
-- A reader that recovers a typed policy from any compliant descriptor.
+  multipath descriptor, or with its `hashcover` feature, for a policy built for that
+  form, an `mr(...)` one in the hashcover form (Section 11).
+- A reader that recovers a typed policy from any compliant `tr(...)` descriptor, or
+  with its `hashcover` feature from an `mr(...)` one.
 - ~100 unit tests exercising emitter → reader round trips for the role catalog of
   Section 3.
 
